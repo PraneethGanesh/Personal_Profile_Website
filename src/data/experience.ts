@@ -1,11 +1,4 @@
-import { Component } from '@angular/core';
-
-@Component({
-  selector: 'app-experience',
-  templateUrl: './experience.component.html'
-})
-export class ExperienceComponent {
-  readonly experiences = [
+export const experiences = [
     {
       role: 'Associate Backend Engineer',
       company: 'ScleraVDMS Private Limited',
@@ -38,4 +31,3 @@ export class ExperienceComponent {
       ]
     }
   ];
-}

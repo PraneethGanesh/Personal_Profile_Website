@@ -1,14 +1,7 @@
-import { Component, signal } from '@angular/core';
-
-@Component({
-  selector: 'app-skills',
-  templateUrl: './skills.component.html'
-})
-export class SkillsComponent {
-  readonly skills = [
+export const skills = [
     {
         "title": "Frontend Development",
-        "icon": "bxl-angular",
+        "icon": "bxl-react",
         "summary": "Responsive interfaces with Angular, React, and TypeScript.",
         "details": "HTML, CSS, JavaScript, Bootstrap, component-based UI development, accessible controls, and responsive layouts."
     },
@@ -43,14 +36,3 @@ export class SkillsComponent {
         "details": "Micrometer, Prometheus, Grafana, Swagger/OpenAPI, Jaspersoft Studio, and Python/Tkinter visualization tools."
     }
 ];
-  readonly expanded = signal<ReadonlySet<number>>(new Set());
-
-  toggle(index: number): void {
-    this.expanded.update((current) => {
-      const next = new Set(current);
-      if (next.has(index)) { next.delete(index); } else { next.add(index); }
-      return next;
-    });
-  }
-}
-

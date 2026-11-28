@@ -1,27 +1,4 @@
-import { Component, computed, signal } from '@angular/core';
-
-interface Project {
-  id: string;
-  title: string;
-  icon: string;
-  category: string;
-  description: string;
-  tags: string[];
-  details: string[];
-  url?: string;
-  linkLabel?: string;
-}
-
-@Component({
-  selector: 'app-projects',
-  templateUrl: './projects.component.html'
-})
-export class ProjectsComponent {
-  readonly query = signal('');
-  readonly category = signal('All');
-  readonly categories = ['All', 'Backend', 'Frontend', 'AI & Research', 'DevOps'];
-  readonly expanded = signal<ReadonlySet<string>>(new Set());
-  readonly projects: Project[] = [
+export const projects = [] = [
     {
         "id": "drms",
         "title": "Device Repair and Management System",
@@ -129,16 +106,16 @@ export class ProjectsComponent {
         "title": "Personal Portfolio",
         "icon": "bx-code-alt",
         "category": "Frontend",
-        "description": "A responsive Angular portfolio with a separate Spring Boot and Kafka contact notification backend.",
+        "description": "A responsive React portfolio with a separate Spring Boot and Kafka contact notification backend.",
         "tags": [
-            "Angular",
+            "React",
             "TypeScript",
             "Spring Boot",
             "Kafka",
             "Docker"
         ],
         "details": [
-            "Standalone components and signals power interactive content and project filtering.",
+            "React components and hooks power interactive content and project filtering.",
             "Includes saved theme preferences, keyboard navigation, and reduced-motion support.",
             "The contact API queues submissions through Kafka for a separate email worker.",
             "Docker Compose provides a local environment for the backend and broker."
@@ -147,22 +124,3 @@ export class ProjectsComponent {
         "linkLabel": "View on GitHub"
     }
 ];
-  readonly filteredProjects = computed(() => {
-    const query = this.query().trim().toLowerCase();
-    return this.projects.filter((project) =>
-      (this.category() === 'All' || project.category === this.category()) &&
-      [project.title, project.description, project.category, ...project.tags, ...project.details].join(' ').toLowerCase().includes(query)
-    );
-  });
-
-  resetFilters(): void { this.query.set(''); this.category.set('All'); }
-
-  toggle(id: string): void {
-    this.expanded.update((current) => {
-      const next = new Set(current);
-      if (next.has(id)) { next.delete(id); } else { next.add(id); }
-      return next;
-    });
-  }
-}
-
