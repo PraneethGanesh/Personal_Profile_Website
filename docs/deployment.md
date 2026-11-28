@@ -1,37 +1,39 @@
-# Contact form launch
+# Deploy the React portfolio
 
-The Angular website and contact backend have separate runtimes:
+The frontend and contact backend have separate runtimes:
 
-`Visitor → Vercel Angular site → HTTPS Spring Boot API → Kafka → worker → SMTP inbox`
+`Visitor → React site → HTTPS Spring Boot API → Kafka → worker → SMTP inbox`
 
-The current Docker Compose stack is a local development setup. Deploying the Angular files to Vercel does not start this stack. The backend, broker, and worker must stay online independently of your laptop.
+Deploying the static frontend does not start the backend. The API, broker, and worker need independent hosting to accept messages after your laptop shuts down.
 
-## 1. Verify the local flow
+## Local verification
 
-Open Docker Desktop with Linux containers. Run these commands in your own terminal from the project root:
+With Docker Desktop running Linux containers:
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up --build -d
-docker compose ps
 npm.cmd start
 ```
 
-Visit http://localhost:4200, submit the contact form, and inspect http://localhost:8025. With the default configuration, messages are captured in Mailpit; they do not reach a real inbox.
+Visit http://localhost:4200 and the Mailpit inbox at http://localhost:8025. Mailpit captures messages locally. For the automated queue and delivery check, run `pwsh -File scripts/verify-contact.ps1` in PowerShell 7. This checks API validation, pauses the worker, queues a message, and verifies delivery after restarting it.
 
-For automated queue/delivery checks, use PowerShell 7 in a second terminal:
+## Host the backend
 
-```powershell
-pwsh -File scripts/verify-contact.ps1
-```
+Use a host supporting continuously running API and worker processes and persistent Kafka storage, or a separately hosted broker. The shared `backend/Dockerfile` uses different runtime arguments:
 
-The script verifies a Mailpit email, rejects an invalid request, pauses the worker, queues a message, restarts the worker, and verifies delivery. If it fails, inspect `docker compose logs --tail 100 api worker kafka` locally. Do not share credentials or visitor message content from logs.
+- API: `--spring.profiles.active=api`
+- Worker: `--spring.profiles.active=worker`
 
-## 2. Configure real email
+Configure the variables listed in `.env.example` on the backend host. Update `KAFKA_BOOTSTRAP_SERVERS` to the reachable broker address. An authenticated hosted broker also needs its TLS/SASL configuration; the local Compose broker uses plaintext on its private network.
 
-Set SMTP configuration in the ignored `.env` locally, or in your backend host's secret settings when deployed. Never put SMTP credentials in Angular, `public`, or Vercel's frontend configuration.
+Set `CONTACT_ALLOWED_ORIGINS` to exact frontend origins separated by commas, with no paths, trailing slashes, or wildcard preview domains. Development retains port 4200 for compatibility with existing local settings.
 
-For Gmail accounts that support app passwords, enable 2-Step Verification and generate an [app password](https://support.google.com/accounts/answer/185833). Use it in place of your account password:
+The limiter uses direct remote IP addresses and ignores forwarded headers. Behind a hosting proxy, configure trusted proxy handling or enforce per-client limits at the edge to avoid a shared limit. Do not blindly trust arbitrary forwarded headers.
+
+## Configure email
+
+Set SMTP credentials in backend host secrets or the ignored local `.env`. For Gmail accounts supporting app passwords, enable 2-Step Verification and create an app password. Use your SMTP provider's settings:
 
 ```dotenv
 MAIL_HOST=smtp.gmail.com
@@ -44,72 +46,18 @@ MAIL_SMTP_AUTH=true
 MAIL_STARTTLS=true
 ```
 
-Replace every example value locally. `MAIL_FROM` must match `MAIL_USERNAME` when SMTP authentication is enabled. Other providers can use their SMTP host, port, and credentials.
+`MAIL_FROM` must equal `MAIL_USERNAME` when SMTP authentication is enabled. After changing local settings, run `docker compose up -d --force-recreate worker`. Never put SMTP credentials in React code, `public`, or frontend build variables.
 
-Recreate the worker after changing local settings:
+## Deploy the frontend
 
-```powershell
-docker compose up -d --force-recreate worker
-```
+Import the project directory containing `package.json` and `vercel.json`. The Vercel configuration selects Vite, `npm run build`, and output directory `dist`.
 
-Submit once through the form and confirm receipt in the real inbox (including spam). A `202` response confirms Kafka acceptance only. Mailpit checks do not verify real SMTP delivery.
+Set the public **build environment variable** `CONTACT_API_URL=https://your-backend.example.com` to enable message delivery. Use the origin without `/api/contact`; set it for each desired deployment environment and rebuild after changing it. Leave it unset to show the portfolio with disabled contact controls and an availability notice.
 
-## 3. Host the backend
+Production requires a public HTTPS origin and rejects credentials, paths, queries, fragments, and localhost URLs. Vite reads only this explicitly selected public setting from environment files; email credentials are not exposed. `npm start` and `build:local` target `http://localhost:8080`.
 
-Choose a host that supports the continuously running API and worker, plus persistent Kafka storage, or connect them to a separately hosted broker. The API must have a public HTTPS origin. Keep Kafka and SMTP credentials private.
+For another static host, upload the contents of `dist`. Use `npm run build:subpath` when relative asset URLs are required. Preserve filename casing and the public asset directories.
 
-The API and worker use the same `backend/Dockerfile`, with separate runtime arguments:
+## Verify the deployed flow
 
-- API: `--spring.profiles.active=api`
-- Worker: `--spring.profiles.active=worker`
-
-Provide the backend environment variables from `.env.example`, replacing `KAFKA_BOOTSTRAP_SERVERS` with the reachable broker address if services do not share the Compose network. An authenticated hosted broker will also require its TLS/SASL configuration; the current local broker uses plaintext on its private network.
-
-Set `CONTACT_ALLOWED_ORIGINS` on the API to exact website origins, separated by commas, such as `https://your-project.vercel.app,https://your-domain.com`. No paths, trailing slashes, or wildcard preview domains. Add specific preview origins only if they should be able to submit.
-
-The current limiter uses the direct remote IP and ignores forwarded headers. Behind a hosting proxy this may apply one shared five-per-minute limit to all visitors. Configure trusted proxy IP handling for the selected host or enforce per-client limits at its edge before launch. Do not blindly trust arbitrary `X-Forwarded-For` headers.
-
-## 4. Configure Vercel
-
-Import the Angular project directory containing `package.json` and `vercel.json`.
-
-To enable the contact form, add a **build environment variable** in Vercel project settings. Leave it unset to publish the portfolio with the contact form visibly unavailable while backend hosting is pending:
-
-```text
-CONTACT_API_URL=https://your-backend.example.com
-```
-
-Use the real backend origin, without `/api/contact`. This URL is public browser configuration. Set it for Production and any Preview environments you want to use, then redeploy after changing it.
-
-`vercel.json` selects `npm run build` and `dist/portfolio/browser`. Production builds generate a separate Angular configuration. An unset or blank backend URL disables the form controls and displays an availability notice. A supplied URL still fails validation if it uses HTTP, localhost, credentials, or a path. Local `npm start` continues to use `http://localhost:8080`.
-
-To build production locally:
-
-```powershell
-$env:CONTACT_API_URL = 'https://your-real-backend.example.com'
-npm.cmd run build
-```
-
-For a local development bundle without a hosted API, use `npm.cmd run build:local`.
-
-## 5. Verify the public site
-
-From the actual deployed domain, submit a message and confirm all of the following:
-
-- The browser's Network tab shows an HTTPS request to the hosted API, not localhost.
-- The API returns `202` with a submission ID and the form clears.
-- The email arrives at the configured real inbox with the same submission ID.
-- A second visitor network can submit successfully, including through the hosting proxy.
-
-Do not declare real delivery working until that inbox check succeeds. Keep the backend, worker, and Kafka running after your laptop shuts down.
-
-References: [Vercel build settings](https://vercel.com/docs/builds/configure-a-build), [Vercel environment variables](https://vercel.com/docs/environment-variables).
-
-## Verification in the restricted editing session
-
-- Passed: eight frontend/configuration tests and strict Angular template/type checking. Docker Compose configuration validation passed during the earlier contact setup.
-- Confirmed: production configuration generation succeeds without a backend URL, and unconfigured contact submissions send no requests. Invalid supplied URLs remain rejected.
-- Blocked: Docker daemon access is denied, so the running Kafka/SMTP flow could not be exercised here.
-- Blocked: Maven's required Spring Boot parent is absent from the offline cache. Backend tests have not passed here.
-- Blocked: the production bundler cannot read ancestor directories in this Windows session. A complete production build has not passed here.
-- Not verified: real inbox delivery, hosted API routing/CORS, or public website deployment.
+Submit from the deployed domain and check that the browser requests the hosted HTTPS API, receives `202` with a submission ID, and clears the form. Confirm an email with that submission ID in the actual inbox, including spam. Check submission from another visitor network through the hosting proxy. A `202` means queued; frontend tests and Mailpit checks do not verify real inbox delivery.

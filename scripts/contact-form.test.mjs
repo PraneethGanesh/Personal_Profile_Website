@@ -1,84 +1,79 @@
-import '@angular/compiler';
-import { createEnvironmentInjector, runInInjectionContext } from '@angular/core';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Subject } from 'rxjs';
-import ts from 'typescript';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { act, mount, loadComponent, find, input, click, submit } from './react-test-helpers.mjs';
 
-const source = await readFile(new URL('../src/app/components/contact/contact.component.ts', import.meta.url), 'utf8');
-const environment = await readFile(new URL('../src/environments/environment.ts', import.meta.url), 'utf8');
-const configUrl = 'data:text/javascript;base64,' + Buffer.from(ts.transpile(environment, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 })).toString('base64');
-const code = ts.transpile(source, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022, experimentalDecorators: true })
-  .replace('../../../environments/environment', configUrl);
-const output = new URL('../verification-output/contact.component.mjs', import.meta.url);
-await mkdir(new URL('../verification-output/', import.meta.url), { recursive: true });
-await writeFile(output, code);
-const { ContactComponent } = await import(output.href);
-const { environment: testEnvironment } = await import(configUrl);
-function setup() {
-  const response = new Subject();
-  const calls = [];
-  const injector = createEnvironmentInjector([{ provide: HttpClient, useValue: { post: (...args) => { calls.push(args); return response; } } }]);
-  const component = runInInjectionContext(injector, () => new ContactComponent());
-  const form = { invalid: false, value: { fullName: ' Visitor ', email: 'visitor@example.test', message: ' Hello ' }, resetForm() { this.value = {}; this.resets++; }, resets: 0 };
-  return { component, form, calls, response, injector };
+const Contact = await loadComponent('Contact');
+const originalFetch = globalThis.fetch;
+let unmount;
+afterEach(async () => { if (unmount) await unmount(); unmount = undefined; globalThis.fetch = originalFetch; });
+async function setup(apiBaseUrl = 'http://localhost:8080') { unmount = await mount(Contact, { apiBaseUrl }); }
+async function fill() {
+  await input('#full-name', ' Visitor ');
+  await input('#email', 'visitor@example.test');
+  await input('#message', ' Hello ');
 }
-test('an unconfigured backend preserves input and sends no request', () => {
-  const previousUrl = testEnvironment.apiBaseUrl;
-  testEnvironment.apiBaseUrl = '';
-  try {
-    const { component, form, calls, injector } = setup();
-    assert.equal(component.contactEnabled, false);
-    const values = { ...form.value };
-    component.submitMessage(form);
-    assert.equal(calls.length, 0);
-    assert.equal(component.pending(), false);
-    assert.equal(form.resets, 0);
-    assert.deepEqual(form.value, values);
-    injector.destroy();
-  } finally {
-    testEnvironment.apiBaseUrl = previousUrl;
-  }
+
+test('unconfigured contact shows disabled controls and sends no request', async () => {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; };
+  await setup('');
+  assert.equal(find('fieldset').disabled, true);
+  assert.match(find('#contact-availability').textContent, /unavailable/);
+  await submit();
+  assert.equal(calls, 0);
 });
 
-test('submits existing fields, blocks pending resubmission, accepts only 202 and clears on success', () => {
-  const { component, form, calls, response, injector } = setup();
-  component.submitMessage(form);
-  assert.equal(component.pending(), true);
-  component.submitMessage(form);
-  component.clearMessage(form);
+test('trims payload, blocks duplicate submissions and clear while pending, and clears only on 202', async () => {
+  const calls = [];
+  let resolve;
+  globalThis.fetch = (...args) => { calls.push(args); return new Promise(done => { resolve = done; }); };
+  await setup(); await fill(); await submit(); await submit();
+  await click('.secondary-btn');
   assert.equal(calls.length, 1);
-  assert.match(calls[0][0], /\/api\/contact$/);
-  assert.deepEqual(calls[0][1], { name: 'Visitor', email: 'visitor@example.test', message: 'Hello' });
-  assert.equal(form.resets, 0);
-  response.next({ status: 202 }); response.complete();
-  assert.equal(component.status(), 'Thanks. Your message was accepted');
-  assert.equal(component.pending(), false);
-  assert.equal(form.resets, 1);
-  injector.destroy();
+  assert.equal(calls[0][0], 'http://localhost:8080/api/contact');
+  assert.deepEqual(JSON.parse(calls[0][1].body), { name: 'Visitor', email: 'visitor@example.test', message: 'Hello' });
+  assert.equal(find('form').getAttribute('aria-busy'), 'true');
+  assert.equal(find('#message').value, ' Hello ');
+  await act(async () => resolve({ status: 202, ok: true }));
+  assert.equal(find('.form-status').textContent, 'Thanks. Your message was accepted');
+  assert.equal(find('#message').value, '');
+  assert.equal(find('form').getAttribute('aria-busy'), 'false');
 });
-test('retains input and allows retry after network and rate-limit errors', () => {
-  for (const status of [0, 429, 503]) {
-    const { component, form, response, injector } = setup();
-    const values = { ...form.value };
-    component.submitMessage(form);
-    response.error(new HttpErrorResponse({ status }));
-    assert.equal(component.pending(), false);
-    assert.equal(component.failed(), true);
-    assert.deepEqual(form.value, values);
-    assert.equal(form.resets, 0);
-    injector.destroy();
-  }
+
+for (const status of [0, 429, 503, 200]) {
+  test(`retains input and permits retry after ${status || 'network failure'}`, async () => {
+    globalThis.fetch = async () => { if (!status) throw new Error('offline'); return { status, ok: status === 200 }; };
+    await setup(); await fill(); await submit();
+    assert.equal(find('#message').value, ' Hello ');
+    assert.equal(find('.form-status').getAttribute('role'), 'alert');
+    if (status === 429) assert.match(find('.form-status').textContent, /Too many requests/);
+    assert.equal(find('[type="submit"]').disabled, false);
+    globalThis.fetch = async () => ({ status: 202, ok: true });
+    await submit();
+    assert.equal(find('#message').value, '');
+  });
+}
+
+test('validates required values, whitespace, and email before sending', async () => {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; };
+  await setup(); await submit();
+  assert.equal(document.querySelectorAll('[aria-invalid="true"]').length, 3);
+  await input('#full-name', '   '); await input('#email', 'invalid'); await input('#message', '  ');
+  await submit();
+  assert.equal(calls, 0);
+  await click('.secondary-btn');
+  assert.equal(document.querySelectorAll('[aria-invalid="true"]').length, 0);
+  assert.equal(find('#message-count').textContent, '0 / 5,000');
 });
-test('retains input for unexpected success status and rejects invalid forms', () => {
-  const { component, form, calls, response, injector } = setup();
-  form.invalid = true; component.submitMessage(form);
-  assert.equal(calls.length, 0);
-  form.invalid = false; component.submitMessage(form);
-  response.next({ status: 200 }); response.complete();
-  assert.equal(component.failed(), true);
-  assert.equal(form.resets, 0);
-  injector.destroy();
+
+test('aborts the active request on unmount', async () => {
+  let signal;
+  globalThis.fetch = (_, options) => {
+    signal = options.signal;
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  };
+  await setup(); await fill(); await submit();
+  await unmount(); unmount = undefined;
+  assert.equal(signal.aborted, true);
 });

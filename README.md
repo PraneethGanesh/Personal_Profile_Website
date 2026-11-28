@@ -1,57 +1,112 @@
-# Praneeth Ganesh — Angular portfolio
+# Praneeth Ganesh | Personal Portfolio
 
-Angular 21 migration of the original HTML/CSS/JavaScript portfolio. Uses standalone components, strict TypeScript templates, Angular signals, and template-driven form validation. No global Angular CLI is required.
+A responsive personal portfolio built with **React, TypeScript, and Vite**, showcasing my software engineering experience, projects, skills, research, and certifications. A separate Spring Boot and Kafka backend handles contact messages and email notifications.
 
-## Run
-Requires Node.js 20.19+, 22.12+, or a supported newer LTS version.
+## Features
+
+- Professional profile, education, work experience, and research highlights.
+- Searchable projects with category filters and expandable details.
+- Skill summaries and certificate previews with links to the original files.
+- Light, dark, and system themes with saved preferences.
+- Responsive navigation, active-section highlighting, reading progress, and back-to-top control.
+- Accessible form validation, submission feedback, and reduced-motion support.
+- Contact messages queued through Kafka and processed by a separate email worker.
+
+## Technology stack
+
+| Area | Technologies |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite, CSS, Boxicons |
+| Backend | Java, Spring Boot |
+| Messaging and email | Apache Kafka, SMTP, Mailpit for local testing |
+| Local services | Docker Compose |
+| Frontend tests | Node.js test runner, jsdom, React DOM |
+| Frontend hosting | Vercel or another static host |
+
+## Run locally
+
+Requires Node.js **20.19+ within version 20**, **22.12+ within version 22**, or **24+**, with npm installed.
 
 ```powershell
 npm.cmd install
 npm.cmd start
 ```
 
-Open http://localhost:4200. Use npm.cmd on Windows if PowerShell blocks npm.ps1.
+Open http://127.0.0.1:4200. On macOS or Linux, use `npm` instead of `npm.cmd`. On Windows, `npm.cmd` also works when PowerShell blocks `npm.ps1`.
 
-## Build
-The portfolio can deploy without a backend. Contact submissions remain unavailable until you set your hosted backend's public HTTPS origin:
+The frontend runs independently. To send contact messages locally, start the backend services as described below.
+
+## Available commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm start` / `npm run dev` | Start the development server on port 4200 |
+| `npm run typecheck` | Check TypeScript without creating a bundle |
+| `npm test` | Run all frontend and configuration tests |
+| `npm run test:contact` | Run contact form and API configuration tests |
+| `npm run build` | Check TypeScript and create a production build in `dist/` |
+| `npm run build:subpath` | Build with relative asset URLs for subfolder hosting |
+| `npm run build:local` | Build using the local development API |
+| `npm run watch` | Rebuild a development bundle when files change |
+| `npm run preview` | Serve the built site locally on port 4200 |
+
+## Build and verify
+
+```powershell
+npm.cmd test
+npm.cmd run build
+npm.cmd run preview
+```
+
+Stop the development server before running preview because both use port 4200. Frontend tests use mocked API requests; they do not verify live email delivery.
+
+## Contact form configuration
+
+The contact flow is:
+
+```text
+React form → Spring Boot API → Kafka → Email worker → SMTP inbox
+```
+
+Development uses `http://localhost:8080`. To start the local services, install Docker Desktop with Linux containers, then run:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up --build -d
+```
+
+With the default Mailpit configuration, inspect captured messages at http://localhost:8025. See [the contact flow guide](docs/contact-form.md) for backend tests and delivery behavior.
+
+Production contact submissions are disabled until the backend's public HTTPS origin is configured:
 
 ```powershell
 $env:CONTACT_API_URL = 'https://your-real-backend.example.com'
 npm.cmd run build
 ```
 
-For a local development bundle, use `npm.cmd run build:local`. Local `npm.cmd start` does not require this environment variable.
+Use only the backend origin, without `/api/contact`. Missing configuration keeps the form visible with disabled controls and an availability notice. Invalid production URLs fail the build. Configure SMTP credentials only on the backend; never put them in frontend source or public assets.
 
-See [the contact form launch guide](docs/deployment.md) for local email verification, SMTP configuration, backend hosting, and Vercel settings. The frontend build must not contain email credentials.
+The form clears only after a `202 Accepted` response. Failed requests retain the message for retry. Acceptance confirms that the message was queued; inbox delivery happens separately.
 
-Static output is in dist/portfolio/browser. Deploy its contents to your static host. For hosting under a repository path, use `npm.cmd run build:subpath`. Keep the public asset directory structure and filename casing intact.
+## Edit the portfolio
 
-## Structure
-- src/app/components: header, home, about, experience, projects, skills, certificates, contact, footer.
-- src/styles.css: migrated original theme with accessibility and responsive adjustments.
-- public/image: original photographs and certificate previews.
-- public/Certificates: original certificate PDFs.
-- public/favicon_io: original icons and corrected web manifest.
+- `index.html`: page metadata and the visible initial profile overview shown before React starts.
+- `src/main.tsx`: React entry point and global style imports.
+- `src/App.tsx`: page composition.
+- `src/components/`: Header, Home, About, Experience, Projects, Skills, Certificates, Contact, and Footer.
+- `src/data/`: editable project, experience, and skill collections.
+- `src/hooks/`: theme preferences, rotating role text, and expansion state.
+- `src/styles.css`: the existing responsive light/dark theme and accessibility styles.
+- `public/`: original photos, certificate files, and favicons.
+- `vite.config.js`: React build and public contact API configuration.
+- `backend/` and `compose.yaml`: Spring Boot API, Kafka, email worker, and local Mailpit inbox.
 
-## Behavior
-The portfolio now includes these enhancements:
-- A light/dark/system theme switcher that remembers the preference locally and follows OS changes in system mode.
-- Active-section navigation, a reading-progress bar, and a floating back-to-top link.
-- Project search across names, technologies, and features, combined with category filters, result counts, and an empty state.
-- Six project cards covering backend services, AI research, GUI development, DevOps practice, and this Angular portfolio. Edit the typed project collection in `src/app/components/projects/projects.component.ts` to add future work.
-- A contact form with character count, pending state, clear-form control, and Kafka-backed email delivery through a separate Spring Boot backend.
+To update project cards, edit `src/data/projects.ts`. Work experience and skills live in `src/data/experience.ts` and `src/data/skills.ts`. Edit profile text and certificate cards in the corresponding React components. Add photos and certificate files under `public/` and preserve filename casing in links.
 
-Mobile navigation, about and project expansions, skill expansions, and the rotating typing text use Angular state. The typing timer is cleaned up on component destruction and respects reduced-motion settings. Boxicons is installed locally rather than loaded from a CDN.
+Keep the metadata and initial profile overview in `index.html` aligned with the React content. React replaces that overview when it starts; the app uses client rendering.
 
-The contact form sends to `POST /api/contact`. See [the local contact flow guide](docs/contact-form.md) for Docker Compose startup, Gmail configuration, verification commands, and delivery guarantees. API and worker use separate Spring profiles and can be stopped independently.
+## Deployment
 
-Professional content now reflects the supplied résumé, including work experience, education, research, projects, and training. GitHub links point to the supplied public profile and its listed repositories. The résumé PDF stays outside this project; the old Overleaf résumé link has been removed. Personal address, phone number, and résumé email are excluded from the public profile. Canonical www redirects belong in hosting configuration and are not imposed in the Angular app.
+Vercel is configured through `vercel.json` to use **Vite**, run `npm run build`, and publish `dist/`. For another static host, upload the contents of `dist/`. Use `npm run build:subpath` when hosting under a repository path.
 
-The original HTML website is untouched.
-
-
-## Contact layout and initial HTML
-
-The contact section keeps its labelled form visible when no production API URL is configured; its controls are disabled and an availability notice is shown. No duplicate LinkedIn text or links appear in the contact section. Footer social icons remain available.
-
-`src/index.html` includes a visible initial profile overview with one H1, section headings, and internal navigation for visitors and crawlers before JavaScript runs. Angular replaces that overview with the interactive portfolio on startup. This is a static overview, not full Angular server rendering; keep its facts aligned with the component content when updating the profile. The title and description describe the software engineering portfolio. Rerun the SEO audit on the deployed URL after pushing these changes.
+Host the contact API, Kafka, and email worker separately. Set `CONTACT_API_URL` before building the frontend and configure the backend's allowed origins for your deployed domain. See [the deployment guide](docs/deployment.md) for the full setup and verification steps.

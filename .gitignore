@@ -9,6 +9,6 @@ out-tsc/
 backend/target/
 .maven-repository/
 verification-output/
-src/environments/environment.production.ts
+*.tsbuildinfo
 .vercel/
 
