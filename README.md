@@ -110,3 +110,7 @@ Keep the metadata and initial profile overview in `index.html` aligned with the 
 Vercel is configured through `vercel.json` to use **Vite**, run `npm run build`, and publish `dist/`. For another static host, upload the contents of `dist/`. Use `npm run build:subpath` when hosting under a repository path.
 
 Host the contact API, Kafka, and email worker separately. Set `CONTACT_API_URL` before building the frontend and configure the backend's allowed origins for your deployed domain. See [the deployment guide](docs/deployment.md) for the full setup and verification steps.
+
+## Web Analytics
+
+Vercel Web Analytics is mounted once in `src/App.tsx` using `@vercel/analytics/react`. Enable Web Analytics for the project in the Vercel dashboard, deploy the latest changes, and visit the deployed site to start collecting page views. If data does not appear, check for content blockers. See [Vercel's setup guide](https://vercel.com/docs/analytics/quickstart).
